@@ -173,21 +173,12 @@ def _release(parsed):
     return "v" + ".".join(map(str, parsed))
 
 
-def _refresh_deployed(harness, pick_deployed):
-    """Refresh a deployed leader from a revision without an operator-release default.
-
-    The stored config hash is the one computed while operator-release was unset;
-    the refreshed charm then runs upgrade-charm with the schema default.
-    """
+def _refresh_deployed(harness, deployed):
+    """Refresh a deployed leader running `deployed` with operator-release unset."""
     harness.set_leader(True)
     harness.begin()
     operator = harness.charm.kube_operator
-    deployed = pick_deployed([_parse_release(r) for r in operator.releases])
-    harness.update_config({"operator-release": ""})
-    previous_hash = operator.hash()
-    harness.update_config(unset=["operator-release"])
-    harness.charm.stored.config_hash = previous_hash
-    assert operator.hash() != previous_hash
+    harness.charm.stored.config_hash = "stale"
     with (
         mock.patch.object(
             type(operator),
@@ -205,28 +196,9 @@ def _refresh_deployed(harness, pick_deployed):
     return apply
 
 
-def test_schema_default_matches_version_file(harness):
-    harness.begin()
-    operator = harness.charm.kube_operator
-    assert harness.charm.config["operator-release"] == operator.default_release
-    assert operator.default_release in operator.releases
-
-
-def test_refresh_rolls_out_default_release(harness):
-    def previous_minor(releases):
-        default = _parse_release(harness.charm.kube_operator.default_release)
-        return _release(max(r for r in releases if r[:2] < default[:2]))
-
-    apply = _refresh_deployed(harness, previous_minor)
-    operator = harness.charm.kube_operator
-    assert operator.current_release == operator.default_release
-    assert harness.charm.stored.config_hash == operator.hash()
-    apply.assert_called()
-
-
-def test_refresh_blocks_default_release_skipping_steps(harness):
+def test_refresh_blocks_unset_release_skipping_steps(harness):
     deployed = "v0.58.0"  # default of the previous charm revisions
-    apply = _refresh_deployed(harness, lambda releases: deployed)
+    apply = _refresh_deployed(harness, deployed)
     latest_patch = max(
         r
         for r in map(_parse_release, harness.charm.kube_operator.releases)

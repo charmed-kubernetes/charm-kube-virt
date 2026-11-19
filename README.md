@@ -91,7 +91,8 @@ KubeVirt [only supports updating](https://kubevirt.io/user-guide/cluster_admin/u
 from the latest patch release of one minor version to the latest patch release of the next
 minor version. The charm refuses to apply a release which skips a step of that path and
 reports the next release to apply in its `Blocked` status, for example after upgrading the
-charm from a revision whose default was `v0.58.0`:
+charm from a revision which deployed `v0.58.0`, since an unset `operator-release` follows the
+release bundled with the charm:
 
 ```bash
 juju config kubevirt operator-release='v0.58.2'
@@ -100,7 +101,7 @@ juju config kubevirt operator-release='v0.58.2'
 # prints v0.58.2, then continue with the release named by the charm status
 juju config kubevirt operator-release='v0.59.2'
 ...
-# once the cluster runs the release before the default, return to the default
+# once the cluster runs the release before the bundled one, return to the bundled release
 juju config kubevirt --reset operator-release
 ```
 
