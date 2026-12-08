@@ -6,8 +6,11 @@
 
 import unittest.mock as mock
 
+import httpx
 import ops.testing
 import pytest
+from lightkube.core.generic_client import transform_exception
+from ops.manifests import ManifestClientError
 
 from charm import CharmKubeVirtCharm
 from kubevirt_manifests import _parse_release
@@ -100,14 +103,38 @@ def test_upgrade_path_error(harness, deployed, target, step):
         assert error is None
 
 
-def test_deployed_release(harness, lk_client, api_error_klass):
+def _api_error(code, **content):
+    request = httpx.Request("GET", "https://apiserver")
+    response = httpx.Response(code, request=request, **content)
+    return transform_exception(
+        httpx.HTTPStatusError("", request=request, response=response)
+    )
+
+
+def test_deployed_release(harness, lk_client):
     harness.begin()
     lk_client.get.return_value.status = {"observedKubeVirtVersion": "v0.1.0"}
     assert harness.charm.kube_operator.deployed_release == "v0.1.0"
 
-    api_error_klass.status.code = 404
-    lk_client.get.side_effect = api_error_klass()
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        {"json": {"kind": "Status", "code": 404}},  # no KubeVirt resource
+        {"text": "404 page not found"},  # no KubeVirt CRD
+    ],
+)
+def test_deployed_release_not_installed(harness, lk_client, content):
+    harness.begin()
+    lk_client.get.side_effect = _api_error(404, **content)
     assert harness.charm.kube_operator.deployed_release is None
+
+
+def test_deployed_release_api_unavailable(harness, lk_client):
+    harness.begin()
+    lk_client.get.side_effect = _api_error(503, text="unavailable")
+    with pytest.raises(ManifestClientError):
+        harness.charm.kube_operator.upgrade_path_error()
 
 
 def test_install_manifests_blocked_by_upgrade_path(harness):

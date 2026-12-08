@@ -8,8 +8,7 @@ import re
 from hashlib import md5
 from typing import Dict, Optional, Tuple
 
-from httpx import HTTPError
-from lightkube import ApiError
+from httpx import HTTPError, HTTPStatusError
 from lightkube.generic_resource import create_namespaced_resource
 from ops.manifests import (
     ConfigRegistry,
@@ -121,11 +120,10 @@ class KubeVirtOperator(Manifests):
             kubevirt = self.client.get(
                 kubevirt_cls, UpdateKubeVirt.NAME, namespace="kubevirt"
             )
-        except ApiError as e:
-            if e.status.code == 404:
-                return None
-            raise ManifestClientError("Failed to read the KubeVirt resource", e) from e
         except HTTPError as e:
+            # 404 without a Status body until the KubeVirt CRD is installed
+            if isinstance(e, HTTPStatusError) and e.response.status_code == 404:
+                return None
             raise ManifestClientError("Failed to read the KubeVirt resource", e) from e
         return (kubevirt.status or {}).get("observedKubeVirtVersion")
 
